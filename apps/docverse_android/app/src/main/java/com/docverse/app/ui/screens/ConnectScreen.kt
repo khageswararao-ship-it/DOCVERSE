@@ -93,6 +93,8 @@ import com.docverse.app.core.connect.NearbyTransferManager
 import com.docverse.app.core.connect.NearbyTransport
 import com.docverse.app.core.connect.SavedConnectContact
 import com.docverse.app.core.connect.TransferHistoryEntry
+import com.docverse.app.core.device.DeviceFileItem
+import com.docverse.app.core.device.DeviceFilesScanner
 import com.docverse.app.core.share.AppShareHelper
 import com.docverse.app.core.theme.DocverseColors
 import com.docverse.app.core.theme.DocverseGlassCard
@@ -255,41 +257,11 @@ fun ConnectScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Relay Server Config Bar
-            DocverseGlassCard(modifier = Modifier.fillMaxWidth()) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.WifiTethering, null, tint = DocverseColors.ElectricBlue)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("DOCVERSE Connect", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = serverUrl,
-                            onValueChange = {
-                                serverUrl = it
-                                connectDb.saveServerUrl(it)
-                            },
-                            label = { Text("Go Connect Server URL") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedButton(onClick = {
-                            scope.launch {
-                                client.healthCheck(serverUrl)
-                                    .onSuccess { serverHealthMsg = it }
-                                    .onFailure { serverHealthMsg = "Offline / unreachable: ${it.message}" }
-                            }
-                        }) { Text("Test") }
-                    }
-                    if (serverHealthMsg != null) {
-                        Text(
-                            text = serverHealthMsg!!,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (serverHealthMsg!!.startsWith("Connected")) DocverseColors.EmeraldOk else DocverseColors.AmberWarn
-                        )
-                    }
-                }
+            // Clean Connect Header (Server URL stays hidden internally)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.WifiTethering, null, tint = DocverseColors.ElectricBlue)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("DOCVERSE Connect", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
             }
 
             Row(
@@ -584,7 +556,7 @@ fun ConnectScreen(
                     DocverseGlassCard(modifier = Modifier.fillMaxWidth(), highlightBorder = true) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             OutlinedButton(onClick = { showVaultFilePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Select Vault Files (${selectedSendDocs.size} selected)")
+                                Text("Select Files to Send (${selectedSendDocs.size} selected)")
                             }
                             selectedSendDocs.forEach { d ->
                                 Text("• ${d.originalFilename} (${AppShareHelper.formatBytes(d.sizeBytes)})", style = MaterialTheme.typography.bodySmall)
@@ -866,7 +838,7 @@ fun ConnectScreen(
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("2. Send Offline to Nearby Device", fontWeight = FontWeight.SemiBold)
                             OutlinedButton(onClick = { showVaultFilePicker = true }, modifier = Modifier.fillMaxWidth()) {
-                                Text("Select Vault Files (${selectedSendDocs.size} selected)")
+                                Text("Select Files to Send (${selectedSendDocs.size} selected)")
                             }
                             OutlinedTextField(
                                 value = optionalMsg,
@@ -1060,26 +1032,88 @@ fun ConnectScreen(
 
     if (showVaultFilePicker) {
         val activeFiles = vaultState.documents.filter { !it.isTrashed }
+        var pickerMobileTab by remember { mutableStateOf(true) }
+        var mobileFiles by remember { mutableStateOf<List<DeviceFileItem>>(emptyList()) }
+        var loadingMobile by remember { mutableStateOf(true) }
+
+        LaunchedEffect(Unit) {
+            loadingMobile = true
+            mobileFiles = DeviceFilesScanner.scanDeviceFiles(context, maxItems = 400)
+            loadingMobile = false
+        }
+
         ModalBottomSheet(onDismissRequest = { showVaultFilePicker = false }) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Select Files to Send", fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
-                LazyColumn(modifier = Modifier.height(300.dp)) {
-                    items(activeFiles, key = { it.id }) { doc ->
-                        val checked = selectedSendDocs.any { it.id == doc.id }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (checked) selectedSendDocs.removeAll { it.id == doc.id }
-                                    else selectedSendDocs.add(doc)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = pickerMobileTab,
+                        onClick = { pickerMobileTab = true },
+                        label = { Text("All Mobile (${mobileFiles.size})") }
+                    )
+                    FilterChip(
+                        selected = !pickerMobileTab,
+                        onClick = { pickerMobileTab = false },
+                        label = { Text("Vault (${activeFiles.size})") }
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                if (pickerMobileTab) {
+                    if (loadingMobile) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else if (mobileFiles.isEmpty()) {
+                        Text(
+                            "No mobile files visible. Allow Storage access in Vault -> All Mobile.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        LazyColumn(modifier = Modifier.height(300.dp)) {
+                            items(mobileFiles, key = { it.id }) { item ->
+                                val alreadyAdded = selectedSendDocs.any { it.originalFilename == item.name && it.sizeBytes == item.sizeBytes }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            if (!alreadyAdded) {
+                                                scope.launch {
+                                                    vaultRepo.importDeviceItem(item, null).onSuccess { doc ->
+                                                        if (selectedSendDocs.none { it.id == doc.id }) {
+                                                            selectedSendDocs.add(doc)
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        .padding(vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(checked = alreadyAdded, onCheckedChange = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("${item.name} (${AppShareHelper.formatBytes(item.sizeBytes)})", modifier = Modifier.weight(1f))
                                 }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Checkbox(checked = checked, onCheckedChange = null)
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text("${doc.originalFilename} (${AppShareHelper.formatBytes(doc.sizeBytes)})", modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(modifier = Modifier.height(300.dp)) {
+                        items(activeFiles, key = { it.id }) { doc ->
+                            val checked = selectedSendDocs.any { it.id == doc.id }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        if (checked) selectedSendDocs.removeAll { it.id == doc.id }
+                                        else selectedSendDocs.add(doc)
+                                    }
+                                    .padding(vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("${doc.originalFilename} (${AppShareHelper.formatBytes(doc.sizeBytes)})", modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }

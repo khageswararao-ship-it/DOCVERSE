@@ -1,7 +1,13 @@
 package com.docverse.app.ui.screens
 
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import androidx.core.app.NotificationCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +38,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PermMedia
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Schedule
@@ -78,7 +85,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.docverse.app.BuildConfig
 import com.docverse.app.R
+import com.docverse.app.core.connect.ConnectDb
 import com.docverse.app.core.device.DeviceFileItem
 import com.docverse.app.core.device.DeviceFilesScanner
 import com.docverse.app.core.security.AppLockManager
@@ -116,12 +125,14 @@ fun MainShellScreen(
     var activeDeviceFile by remember { mutableStateOf<DeviceFileItem?>(null) }
     var showMoreSheet by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
+    var showUserManual by remember { mutableStateOf(false) }
     var showBackupSync by remember { mutableStateOf(false) }
     var insightsInitialTab by remember { mutableStateOf<InsightsAutomationTab?>(null) }
     var vaultInitialTab by remember { mutableStateOf(VaultTabMode.DEVICE) }
     var quickShareTarget by remember { mutableStateOf<QuickShareTarget?>(null) }
     var connectSeedDoc by remember { mutableStateOf<VaultDocument?>(null) }
     var connectSeedTab by remember { mutableStateOf(0) }
+    var availableUpdate by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     val vaultState by vaultRepo.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -157,6 +168,26 @@ fun MainShellScreen(
 
     LaunchedEffect(Unit) {
         vaultRepo.purgeExpiredRecentlyDeleted(30)
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching {
+                val conn = (java.net.URL("${ConnectDb.DEFAULT_SERVER_URL}/v1/app/version").openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                }
+                if (conn.responseCode in 200..299) {
+                    val body = conn.inputStream.use { it.readBytes().decodeToString() }
+                    val j = org.json.JSONObject(body)
+                    val remoteCode = j.optInt("version_code", 0)
+                    val remoteName = j.optString("version_name", "")
+                    val notes = j.optString("release_notes", "")
+                    val dlUrl = j.optString("download_url", "").trim()
+                    if (remoteCode > BuildConfig.VERSION_CODE && remoteName.isNotBlank()) {
+                        availableUpdate = Triple(remoteName, notes, dlUrl)
+                        postUpdateNotification(context, remoteName, notes, dlUrl)
+                    }
+                }
+            }
+        }
     }
 
     LaunchedEffect(externalViewUri) {
@@ -185,6 +216,15 @@ fun MainShellScreen(
             doc = viewingDoc,
             vaultRepo = vaultRepo,
             onClose = { activeDocument = null }
+        )
+        return
+    }
+
+    if (showUserManual) {
+        BackHandler { showUserManual = false }
+        UserManualScreen(
+            onExternalIntentLaunched = { lockManager.markExternalIntentLaunched() },
+            onBack = { showUserManual = false }
         )
         return
     }
@@ -474,6 +514,16 @@ fun MainShellScreen(
                         }
                 )
                 ListItem(
+                    headlineContent = { Text("User Manual (Illustrated Guide)", fontWeight = FontWeight.SemiBold) },
+                    leadingContent = { Icon(Icons.Rounded.MenuBook, contentDescription = "User Manual") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMoreSheet = false
+                            showUserManual = true
+                        }
+                )
+                ListItem(
                     headlineContent = { Text("About DOCVERSE & Creator", fontWeight = FontWeight.SemiBold) },
                     leadingContent = { Icon(Icons.Rounded.Info, contentDescription = "About DOCVERSE") },
                     modifier = Modifier
@@ -619,5 +669,78 @@ fun MainShellScreen(
             },
             onDismiss = { quickShareTarget = null }
         )
+    }
+
+    availableUpdate?.let { (verName, notes, dlUrl) ->
+        AlertDialog(
+            onDismissRequest = { availableUpdate = null },
+            title = { Text("DOCVERSE Update Available (v$verName)") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(notes.ifBlank { "A newer version of DOCVERSE is available." })
+                    if (dlUrl.isBlank()) {
+                        Text(
+                            text = "Ask the sender for the latest DOCVERSE_Release.apk or download it from your shared link.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                if (dlUrl.isNotBlank()) {
+                    DocverseGradientButton(onClick = {
+                        lockManager.markExternalIntentLaunched()
+                        context.startActivity(
+                            Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                        availableUpdate = null
+                    }) { Text("Download Update") }
+                } else {
+                    TextButton(onClick = { availableUpdate = null }) { Text("OK") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+            }
+        )
+    }
+}
+
+private fun postUpdateNotification(
+    context: Context,
+    versionName: String,
+    notes: String,
+    downloadUrl: String
+) {
+    runCatching {
+        val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "docverse_updates"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            mgr.createNotificationChannel(
+                NotificationChannel(channelId, "App Updates", NotificationManager.IMPORTANCE_DEFAULT)
+            )
+        }
+        val tapIntent = if (downloadUrl.isNotBlank()) {
+            Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl))
+        } else {
+            context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+        val pi = PendingIntent.getActivity(
+            context,
+            901,
+            tapIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notif = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.docverse_icon)
+            .setContentTitle("DOCVERSE v$versionName Update Available")
+            .setContentText(notes.ifBlank { "Tap to update DOCVERSE to the latest version." })
+            .setAutoCancel(true)
+            .setContentIntent(pi)
+            .build()
+        mgr.notify(901, notif)
     }
 }

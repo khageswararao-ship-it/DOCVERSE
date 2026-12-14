@@ -52,7 +52,16 @@ func main() {
 			"status":    "online",
 			"developer": "Ravada Khageswararao",
 			"role":      "Full-Stack Developer",
-			"endpoints": []string{"/healthz", "/health", "/v1/connect/session", "/v1/auth/register", "/v1/sync/status", "/v1/schedule"},
+			"endpoints": []string{"/healthz", "/health", "/v1/app/version", "/v1/connect/session", "/v1/auth/register", "/v1/sync/status", "/v1/schedule"},
+		})
+	})
+	mux.HandleFunc("GET /v1/app/version", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"version_code":  2,
+			"version_name":  "1.0.1",
+			"download_url":  os.Getenv("DOCVERSE_APK_URL"),
+			"release_notes": "Hidden server URL, direct All-Mobile file sending without moving to Vault, and automatic in-app update notifications.",
 		})
 	})
 	healthHandler := func(w http.ResponseWriter, _ *http.Request) {
