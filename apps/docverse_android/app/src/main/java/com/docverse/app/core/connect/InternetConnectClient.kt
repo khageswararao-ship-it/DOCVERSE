@@ -267,7 +267,7 @@ class InternetConnectClient {
     private fun openConn(urlStr: String, method: String): HttpURLConnection {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection)
         conn.requestMethod = method
-        conn.connectTimeout = 10_000
+        conn.connectTimeout = 45_000
         conn.readTimeout = 60_000
         return conn
     }

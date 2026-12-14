@@ -285,7 +285,7 @@ class SyncManager(
     private fun openConn(urlStr: String, method: String, token: String? = null): HttpURLConnection {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection)
         conn.requestMethod = method
-        conn.connectTimeout = 10_000
+        conn.connectTimeout = 45_000
         conn.readTimeout = 60_000
         if (!token.isNullOrBlank()) conn.setRequestProperty("Authorization", "Bearer $token")
         return conn
