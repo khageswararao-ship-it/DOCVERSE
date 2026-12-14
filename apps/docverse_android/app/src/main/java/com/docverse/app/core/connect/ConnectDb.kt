@@ -136,9 +136,13 @@ class ConnectDb(context: Context) : SQLiteOpenHelper(
 
     fun loadServerUrl(): String {
         if (!prefsFile.exists()) return DEFAULT_SERVER_URL
-        return runCatching {
+        val saved = runCatching {
             JSONObject(prefsFile.readText()).optString("server_url", DEFAULT_SERVER_URL)
         }.getOrDefault(DEFAULT_SERVER_URL)
+        if (saved.isBlank() || saved == "http://10.0.2.2:8080") {
+            return DEFAULT_SERVER_URL
+        }
+        return saved
     }
 
     fun saveServerUrl(url: String) {
@@ -212,6 +216,6 @@ class ConnectDb(context: Context) : SQLiteOpenHelper(
     companion object {
         private const val DB_NAME = "docverse_connect.db"
         private const val DB_VERSION = 2
-        const val DEFAULT_SERVER_URL = "http://10.0.2.2:8080"
+        const val DEFAULT_SERVER_URL = "https://docverse-backend.onrender.com"
     }
 }
