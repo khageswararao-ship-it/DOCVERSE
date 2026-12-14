@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: docverse-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /healthz
+    envVars:
+      - key: DOCVERSE_SESSION_TTL_SEC
+        value: "300"
+      - key: DOCVERSE_MAX_TRANSFER_MB
+        value: "250"
+      - key: DOCVERSE_RATE_LIMIT_PER_MIN
+        value: "30"

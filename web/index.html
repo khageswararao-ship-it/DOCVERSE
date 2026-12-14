@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ravada Khageswararao | DOCVERSE — Mobile Document Workspace &amp; Live Relay</title>
+  <meta name="description" content="DOCVERSE is a free, offline-first mobile document workspace, PDF studio, Private Vault, and encrypted Go Live Relay portal engineered by Full-Stack Developer Ravada Khageswararao (Khages, Khagi, Kagesh, Khageswarrao, Khagrawarao, Kageshwarrao — Son of Manmadharao).">
+  <meta name="keywords" content="DOCVERSE, PDF Studio, Private Vault, Ravada Khageswararao, Khages, Khagi, Kagesh, Khageswarrao, Khagrawarao, Kageshwarrao, Son of Manmadharao, Ravada Manmadharao, Full-Stack Developer, Kotlin, Jetpack Compose, Go Backend, Render">
+  <meta name="author" content="Ravada Khageswararao — Full-Stack Developer (Son of Manmadharao)">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
+  <link rel="canonical" href="https://docverse-portal.vercel.app/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Ravada Khageswararao — DOCVERSE">
+  <meta property="og:title" content="Ravada Khageswararao | DOCVERSE — Document Workspace &amp; Live Relay">
+  <meta property="og:description" content="Offline-first Kotlin Jetpack Compose document studio and Go Live Relay API on Render, built by Full-Stack Developer Ravada Khageswararao.">
+  <meta property="og:url" content="https://docverse-portal.vercel.app/">
+  <meta name="google-site-verification" content="840066b6d2b96066">
+  <meta name="google-site-verification" content="google840066b6d2b96066">
+  <meta name="google-site-verification" content="google840066b6d2b96066.html">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "DOCVERSE",
+    "applicationCategory": "ProductivityApplication",
+    "operatingSystem": "Android, Web",
+    "url": "https://docverse-portal.vercel.app/",
+    "author": {
+      "@type": "Person",
+      "name": "Ravada Khageswararao",
+      "alternateName": ["Khages", "Khagi", "Kagesh", "Khageswarrao", "Khagrawarao", "Kageshwarrao"],
+      "parent": { "@type": "Person", "name": "Ravada Manmadharao" },
+      "jobTitle": "Full-Stack Developer",
+      "url": "https://khageswararao-portfolio.vercel.app/",
+      "sameAs": [
+        "https://khageswararao-portfolio.vercel.app",
+        "https://khageswararao-ship-it.github.io",
+        "https://lendswift-loan-application-three-chi.vercel.app",
+        "https://harbour-link-one.vercel.app",
+        "https://sankalp-frontend-kohl.vercel.app",
+        "https://github.com/khageswararao-ship-it",
+        "https://www.linkedin.com/in/khageswararao-ravada/"
+      ]
+    }
+  }
+  </script>
+  <style>
+    :root {
+      --bg: #070b14;
+      --surface: #0f172a;
+      --card: #131c31;
+      --border: rgba(56, 189, 248, 0.22);
+      --accent: #38bdf8;
+      --emerald: #10b981;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: radial-gradient(circle at top right, #0e223d 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      line-height: 1.6;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 36px 20px; width: 100%; flex: 1; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 12px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase;
+      color: var(--accent); background: rgba(56, 189, 248, 0.1);
+      border: 1px solid var(--border); padding: 6px 14px; border-radius: 999px;
+    }
+    h1 { font-size: clamp(2rem, 5vw, 3.2rem); margin: 16px 0 10px; letter-spacing: -0.02em; }
+    .lead { color: var(--muted); max-width: 720px; font-size: 1.05rem; margin-bottom: 28px; }
+    .status-box {
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 20px 24px; margin-bottom: 28px;
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px;
+    }
+    .status-pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 13px; font-weight: 700; padding: 6px 14px; border-radius: 999px;
+      background: rgba(148, 163, 184, 0.15); color: #e2e8f0;
+    }
+    .status-pill.online { background: rgba(16, 185, 129, 0.16); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .btn {
+      background: var(--accent); color: #04111f; border: none; padding: 10px 18px;
+      border-radius: 10px; font-weight: 700; cursor: pointer; font-size: 13px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; margin-top: 12px; }
+    .card {
+      background: var(--card); border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 16px; padding: 20px;
+    }
+    .card h3 { font-size: 1rem; margin-bottom: 8px; color: #fff; }
+    .card p { font-size: 0.9rem; color: var(--muted); }
+    footer {
+      border-top: 1px solid rgba(255, 255, 255, 0.08);
+      padding: 26px 20px; text-align: center; font-size: 12px; color: var(--muted);
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+    input.url-input {
+      background: #090f1d; border: 1px solid rgba(255,255,255,0.16); color: #fff;
+      padding: 9px 12px; border-radius: 8px; min-width: 260px; font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <span class="badge">Kotlin Jetpack Compose + Go Relay API</span>
+    <h1>DOCVERSE</h1>
+    <p class="lead">
+      <strong>Your Documents. Your Space. Your Control.</strong> Offline-first mobile document workspace, Private Vault, PDF Studio, OCR Scanner, and encrypted 5-minute Connect Relay powered by a live Go server on Render.
+    </p>
+
+    <section class="status-box">
+      <div>
+        <div style="font-size: 12px; color: var(--muted); margin-bottom: 4px;">RENDER LIVE RELAY STATUS</div>
+        <div class="status-pill" id="relayStatus">Waiting for Render Backend URL...</div>
+      </div>
+      <div style="display: flex; gap: 10px; flex-wrap: wrap; align-items: center;">
+        <input class="url-input" id="serverUrlInput" type="url" placeholder="https://docverse-backend.onrender.com">
+        <button class="btn" id="checkBtn" type="button">Check /healthz</button>
+      </div>
+    </section>
+
+    <section class="grid">
+      <article class="card">
+        <h3>Encrypted Private Vault</h3>
+        <p>AES-GCM vault storage with nested folders, biometric &amp; PIN lock, recovery keys, brute-force cooldown, and 30-day Trash recovery.</p>
+      </article>
+      <article class="card">
+        <h3>DOCVERSE PDF Studio</h3>
+        <p>Merge, split, rotate, reorder, compress, sign, watermark, password lock/unlock, and scan documents with offline OCR.</p>
+      </article>
+      <article class="card">
+        <h3>5-Minute Internet Connect</h3>
+        <p>Ephemeral 5-minute relay codes on Render with X25519/ECDH key exchange, SHA-256 verification, and zero long-term cloud retention.</p>
+      </article>
+      <article class="card">
+        <h3>Sync, Schedule &amp; Workspaces</h3>
+        <p>Time-locked .dvlock packages, .pdfvault encrypted backups, device revocation, selective folder sync, and collaborative workspaces.</p>
+      </article>
+    </section>
+  </main>
+
+  <footer>
+    <p>Developed by <a href="https://khageswararao-portfolio.vercel.app/" target="_blank" rel="noopener noreferrer"><strong>Ravada Khageswararao</strong></a> (Full-Stack Developer • S/o Manmadharao)</p>
+    <p style="margin-top: 8px;">
+      <a href="https://khageswararao-portfolio.vercel.app/" target="_blank" rel="noopener noreferrer">Portfolio</a> •
+      <a href="https://lendswift-loan-application-three-chi.vercel.app/" target="_blank" rel="noopener noreferrer">LendSwift</a> •
+      <a href="https://harbour-link-one.vercel.app/" target="_blank" rel="noopener noreferrer">Harbour Link</a> •
+      <a href="https://sankalp-frontend-kohl.vercel.app/" target="_blank" rel="noopener noreferrer">Sankalp HRMS</a> •
+      <a href="https://github.com/khageswararao-ship-it" target="_blank" rel="noopener noreferrer">GitHub</a> •
+      <a href="https://www.linkedin.com/in/khageswararao-ravada/" target="_blank" rel="noopener noreferrer">LinkedIn</a>
+    </p>
+  </footer>
+
+  <script>
+    const DEFAULT_BACKEND_URL = '';
+    const input = document.getElementById('serverUrlInput');
+    const pill = document.getElementById('relayStatus');
+    const btn = document.getElementById('checkBtn');
+
+    if (DEFAULT_BACKEND_URL) {
+      input.value = DEFAULT_BACKEND_URL;
+      checkHealth(DEFAULT_BACKEND_URL);
+    }
+
+    async function checkHealth(url) {
+      const clean = (url || input.value || '').trim().replace(/\/+$/, '');
+      if (!clean) return;
+      pill.className = 'status-pill';
+      pill.textContent = 'Checking ' + clean + '/healthz ...';
+      try {
+        const res = await fetch(clean + '/healthz');
+        const data = await res.json();
+        if (res.ok && data.status === 'ok') {
+          pill.className = 'status-pill online';
+          pill.textContent = 'Online • ' + data.service + ' (Active sessions: ' + (data.active_sessions ?? 0) + ')';
+        } else {
+          pill.textContent = 'Unexpected response (' + res.status + ')';
+        }
+      } catch (err) {
+        pill.textContent = 'Offline / Unreachable: ' + err.message;
+      }
+    }
+
+    btn.addEventListener('click', () => checkHealth());
+  </script>
+</body>
+</html>

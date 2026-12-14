@@ -1,0 +1,33 @@
+services:
+  docverse-api:
+    build:
+      context: ../backend
+      dockerfile: ../infrastructure/Dockerfile.backend
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env.example
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: docverse
+      POSTGRES_USER: docverse
+      POSTGRES_PASSWORD: change_me_before_production
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../backend/migrations:/docker-entrypoint-initdb.d:ro
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+volumes:
+  pgdata:

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="shared_apk" path="shared_apk/" />
+    <cache-path name="recovery_export" path="recovery_export/" />
+    <cache-path name="scanner_tmp" path="scanner_tmp/" />
+    <cache-path name="exports" path="exports/" />
+    <external-path name="external_files" path="." />
+</paths>

@@ -1,0 +1,15 @@
+# Secrets, Keystores & Signing
+*.jks
+*.keystore
+keystore.properties
+google-services.json
+
+# Build Artifacts
+*.apk
+*.aab
+.gradle/
+.kotlin/
+build/
+local.properties
+backend/*.exe
+backend/relay_data*/
