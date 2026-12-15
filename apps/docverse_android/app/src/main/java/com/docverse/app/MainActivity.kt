@@ -21,11 +21,13 @@ import com.docverse.app.core.vault.VaultRepository
 import com.docverse.app.ui.screens.LockScreen
 import com.docverse.app.ui.screens.MainShellScreen
 import com.docverse.app.ui.screens.OnboardingScreen
+import com.docverse.app.widget.DocverseWidgetProvider
 
 class MainActivity : FragmentActivity() {
 
     private lateinit var lockManager: AppLockManager
     private var incomingViewUri by mutableStateOf<Uri?>(null)
+    private var incomingWidgetAction by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -112,7 +114,9 @@ class MainActivity : FragmentActivity() {
                                 lockState = lockState,
                                 vaultRepo = vaultRepo,
                                 externalViewUri = incomingViewUri,
-                                onExternalViewConsumed = { incomingViewUri = null }
+                                onExternalViewConsumed = { incomingViewUri = null },
+                                initialShortcutAction = incomingWidgetAction,
+                                onShortcutActionConsumed = { incomingWidgetAction = null }
                             )
                         }
                     }
@@ -132,6 +136,10 @@ class MainActivity : FragmentActivity() {
             intent.data?.let { uri ->
                 incomingViewUri = uri
             }
+        }
+        val widgetAction = intent?.getStringExtra(DocverseWidgetProvider.EXTRA_WIDGET_ACTION)
+        if (!widgetAction.isNullOrBlank()) {
+            incomingWidgetAction = widgetAction
         }
     }
 }

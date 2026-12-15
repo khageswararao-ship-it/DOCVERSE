@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -49,6 +50,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -67,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,9 +99,12 @@ import com.docverse.app.core.security.OnboardingPolicy
 import com.docverse.app.core.share.AppShareHelper
 import com.docverse.app.core.theme.DocverseColors
 import com.docverse.app.core.theme.DocverseGradientButton
+import com.docverse.app.core.update.AppUpdateManager
+import com.docverse.app.core.update.AvailableAppUpdate
 import com.docverse.app.core.vault.VaultDocument
 import com.docverse.app.core.vault.VaultRepository
 import com.docverse.app.core.workspace.WorkspaceRepository
+import com.docverse.app.widget.DocverseWidgetProvider
 import kotlinx.coroutines.launch
 
 enum class DocverseRoute(val label: String, val icon: ImageVector) {
@@ -118,7 +124,9 @@ fun MainShellScreen(
     lockState: AppLockUiState,
     vaultRepo: VaultRepository,
     externalViewUri: Uri? = null,
-    onExternalViewConsumed: () -> Unit = {}
+    onExternalViewConsumed: () -> Unit = {},
+    initialShortcutAction: String? = null,
+    onShortcutActionConsumed: () -> Unit = {}
 ) {
     var currentRoute by remember { mutableStateOf(DocverseRoute.HOME) }
     var activeDocument by remember { mutableStateOf<VaultDocument?>(null) }
@@ -132,7 +140,12 @@ fun MainShellScreen(
     var quickShareTarget by remember { mutableStateOf<QuickShareTarget?>(null) }
     var connectSeedDoc by remember { mutableStateOf<VaultDocument?>(null) }
     var connectSeedTab by remember { mutableStateOf(0) }
-    var availableUpdate by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    var availableUpdate by remember { mutableStateOf<AvailableAppUpdate?>(null) }
+    var updateDownloading by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableFloatStateOf(0f) }
+    var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var isCheckingUpdate by remember { mutableStateOf(false) }
     val vaultState by vaultRepo.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -168,24 +181,10 @@ fun MainShellScreen(
 
     LaunchedEffect(Unit) {
         vaultRepo.purgeExpiredRecentlyDeleted(30)
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            runCatching {
-                val conn = (java.net.URL("${ConnectDb.DEFAULT_SERVER_URL}/v1/app/version").openConnection() as java.net.HttpURLConnection).apply {
-                    connectTimeout = 4000
-                    readTimeout = 4000
-                }
-                if (conn.responseCode in 200..299) {
-                    val body = conn.inputStream.use { it.readBytes().decodeToString() }
-                    val j = org.json.JSONObject(body)
-                    val remoteCode = j.optInt("version_code", 0)
-                    val remoteName = j.optString("version_name", "")
-                    val notes = j.optString("release_notes", "")
-                    val dlUrl = j.optString("download_url", "").trim()
-                    if (remoteCode > BuildConfig.VERSION_CODE && remoteName.isNotBlank()) {
-                        availableUpdate = Triple(remoteName, notes, dlUrl)
-                        postUpdateNotification(context, remoteName, notes, dlUrl)
-                    }
-                }
+        AppUpdateManager.checkForUpdate().onSuccess { update ->
+            if (update != null) {
+                availableUpdate = update
+                postUpdateNotification(context, update.versionName, update.releaseNotes, update.downloadUrl)
             }
         }
     }
@@ -194,6 +193,30 @@ fun MainShellScreen(
         if (externalViewUri != null) {
             activeDeviceFile = DeviceFilesScanner.buildItemFromViewUri(context, externalViewUri)
             onExternalViewConsumed()
+        }
+    }
+
+    LaunchedEffect(initialShortcutAction) {
+        when (initialShortcutAction) {
+            DocverseWidgetProvider.ACTION_SCAN -> {
+                activeDocument = null
+                activeDeviceFile = null
+                currentRoute = DocverseRoute.STUDIO
+                onShortcutActionConsumed()
+            }
+            DocverseWidgetProvider.ACTION_QUICK_SHARE -> {
+                activeDocument = null
+                activeDeviceFile = null
+                connectSeedTab = 1
+                currentRoute = DocverseRoute.CONNECT
+                onShortcutActionConsumed()
+            }
+            DocverseWidgetProvider.ACTION_VAULT -> {
+                activeDocument = null
+                activeDeviceFile = null
+                currentRoute = DocverseRoute.VAULT
+                onShortcutActionConsumed()
+            }
         }
     }
 
@@ -432,7 +455,30 @@ fun MainShellScreen(
                         onOpenInsightsAndAutomation = { insightsInitialTab = InsightsAutomationTab.INSIGHTS },
                         onSubmitFriendReceipt = { code -> lockManager.submitFriendReferralReceipt(code) },
                         onUpdateUserName = { name -> lockManager.updateUserName(name) },
-                        onShareApk = shareApkAction
+                        onShareApk = shareApkAction,
+                        isCheckingUpdate = isCheckingUpdate,
+                        onCheckForUpdates = {
+                            if (!isCheckingUpdate) {
+                                isCheckingUpdate = true
+                                scope.launch {
+                                    AppUpdateManager.checkForUpdate()
+                                        .onSuccess { upd ->
+                                            isCheckingUpdate = false
+                                            if (upd != null) {
+                                                downloadedApkFile = null
+                                                updateError = null
+                                                availableUpdate = upd
+                                            } else {
+                                                snackbarHostState.showSnackbar("DOCVERSE v${BuildConfig.VERSION_NAME} is already up to date.")
+                                            }
+                                        }
+                                        .onFailure { err ->
+                                            isCheckingUpdate = false
+                                            snackbarHostState.showSnackbar("Update check failed: ${err.message ?: "Offline"}")
+                                        }
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -671,37 +717,121 @@ fun MainShellScreen(
         )
     }
 
-    availableUpdate?.let { (verName, notes, dlUrl) ->
+    availableUpdate?.let { upd ->
         AlertDialog(
-            onDismissRequest = { availableUpdate = null },
-            title = { Text("DOCVERSE Update Available (v$verName)") },
+            onDismissRequest = { if (!updateDownloading) availableUpdate = null },
+            title = { Text("DOCVERSE Update Available (v${upd.versionName})") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(notes.ifBlank { "A newer version of DOCVERSE is available." })
-                    if (dlUrl.isBlank()) {
+                    Text(upd.releaseNotes.ifBlank { "A newer version of DOCVERSE is available." })
+                    if (updateDownloading) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        LinearProgressIndicator(
+                            progress = { updateProgress },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(
+                            text = "Downloading update… ${(updateProgress * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DocverseColors.CyanAccent
+                        )
+                    } else if (downloadedApkFile != null) {
+                        Text(
+                            text = if (AppUpdateManager.canInstallDirectly(context)) {
+                                "Update package ready! Tap Install Update Now to upgrade."
+                            } else {
+                                "Update downloaded! Allow 'Install unknown apps' once for DOCVERSE, then tap Install Update Now."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = DocverseColors.EmeraldOk
+                        )
+                    } else if (upd.downloadUrl.isBlank()) {
                         Text(
                             text = "Ask the sender for the latest DOCVERSE_Release.apk or download it from your shared link.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    if (!updateError.isNullOrBlank()) {
+                        Text(
+                            text = updateError!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             },
             confirmButton = {
-                if (dlUrl.isNotBlank()) {
-                    DocverseGradientButton(onClick = {
-                        lockManager.markExternalIntentLaunched()
-                        context.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(dlUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                        availableUpdate = null
-                    }) { Text("Download Update") }
-                } else {
-                    TextButton(onClick = { availableUpdate = null }) { Text("OK") }
+                when {
+                    updateDownloading -> {
+                        TextButton(onClick = {}, enabled = false) { Text("Downloading…") }
+                    }
+                    downloadedApkFile != null -> {
+                        DocverseGradientButton(onClick = {
+                            val apk = downloadedApkFile!!
+                            if (!AppUpdateManager.canInstallDirectly(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                lockManager.markExternalIntentLaunched()
+                                context.startActivity(
+                                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                                        data = Uri.parse("package:${context.packageName}")
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            } else {
+                                lockManager.markExternalIntentLaunched()
+                                AppUpdateManager.launchApkInstaller(context, apk).onFailure { err ->
+                                    updateError = "Install launch failed: ${err.message}"
+                                }
+                            }
+                        }) {
+                            Text(
+                                if (AppUpdateManager.canInstallDirectly(context)) "Install Update Now"
+                                else "Allow & Install"
+                            )
+                        }
+                    }
+                    upd.downloadUrl.isNotBlank() -> {
+                        DocverseGradientButton(onClick = {
+                            updateDownloading = true
+                            updateProgress = 0f
+                            updateError = null
+                            scope.launch {
+                                AppUpdateManager.downloadUpdateApk(context, upd.downloadUrl) { pct ->
+                                    updateProgress = pct
+                                }.onSuccess { apk ->
+                                    updateDownloading = false
+                                    downloadedApkFile = apk
+                                    if (AppUpdateManager.canInstallDirectly(context)) {
+                                        lockManager.markExternalIntentLaunched()
+                                        AppUpdateManager.launchApkInstaller(context, apk)
+                                    }
+                                }.onFailure { err ->
+                                    updateDownloading = false
+                                    updateError = "Download failed: ${err.message}"
+                                }
+                            }
+                        }) { Text("Download & Install") }
+                    }
+                    else -> {
+                        TextButton(onClick = { availableUpdate = null }) { Text("OK") }
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+                if (!updateDownloading) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (upd.downloadUrl.isNotBlank() && downloadedApkFile == null) {
+                            TextButton(onClick = {
+                                lockManager.markExternalIntentLaunched()
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(upd.downloadUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                )
+                                availableUpdate = null
+                            }) { Text("Browser") }
+                        }
+                        TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+                    }
+                }
             }
         )
     }

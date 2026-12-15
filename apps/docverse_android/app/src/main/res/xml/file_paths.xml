@@ -4,5 +4,6 @@
     <cache-path name="recovery_export" path="recovery_export/" />
     <cache-path name="scanner_tmp" path="scanner_tmp/" />
     <cache-path name="exports" path="exports/" />
+    <cache-path name="app_updates" path="app_updates/" />
     <external-path name="external_files" path="." />
 </paths>

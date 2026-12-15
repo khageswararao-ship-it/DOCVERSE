@@ -137,6 +137,10 @@ fun StudioEditorScreen(
     var showSignaturePad by remember { mutableStateOf(false) }
     var savedSignatures by remember { mutableStateOf(scannerProcessor.listSavedSignatures()) }
     var selectedSignatureFile by remember { mutableStateOf<File?>(savedSignatures.firstOrNull()) }
+    var formFillText by remember { mutableStateOf("") }
+    var includeCheckmark by remember { mutableStateOf(false) }
+    var includeDateStamp by remember { mutableStateOf(false) }
+    var stampYFraction by remember { mutableStateOf(0.28f) }
 
     // Insert pages state
     var baseInsertDoc by remember { mutableStateOf<VaultDocument?>(null) }
@@ -434,6 +438,45 @@ fun StudioEditorScreen(
                                 modifier = Modifier.fillMaxWidth()
                             )
 
+                            Text("Form Fill & Quick Stamps", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                            OutlinedTextField(
+                                value = formFillText,
+                                onValueChange = { formFillText = it },
+                                label = { Text("Form Field Answer / Name / Approved Stamp (optional)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = includeCheckmark,
+                                    onClick = { includeCheckmark = !includeCheckmark },
+                                    label = { Text("Checkmark [YES]") }
+                                )
+                                FilterChip(
+                                    selected = includeDateStamp,
+                                    onClick = { includeDateStamp = !includeDateStamp },
+                                    label = { Text("Today's Date") }
+                                )
+                                FilterChip(
+                                    selected = stampYFraction < 0.4f,
+                                    onClick = { stampYFraction = 0.22f },
+                                    label = { Text("Top") }
+                                )
+                                FilterChip(
+                                    selected = stampYFraction in 0.4f..0.7f,
+                                    onClick = { stampYFraction = 0.52f },
+                                    label = { Text("Middle") }
+                                )
+                                FilterChip(
+                                    selected = stampYFraction > 0.7f,
+                                    onClick = { stampYFraction = 0.80f },
+                                    label = { Text("Bottom") }
+                                )
+                            }
+
                             DocverseGradientButton(
                                 onClick = {
                                     val doc = markupDoc ?: return@DocverseGradientButton
@@ -442,16 +485,32 @@ fun StudioEditorScreen(
                                         vaultRepo.decryptForViewing(doc).onSuccess { plain ->
                                             var working = plain
                                             val tempIntermediates = mutableListOf<File>()
+                                            val pNum = targetPageNum.toIntOrNull() ?: 1
 
                                             if (selectedSignatureFile != null || noteText.isNotBlank()) {
                                                 val signed = File(studioTmp, "signed_${UUID.randomUUID()}.pdf")
-                                                val pNum = targetPageNum.toIntOrNull() ?: 1
                                                 studioEngine.applySignatureAndMarkup(
                                                     working,
                                                     signed,
                                                     pNum,
                                                     selectedSignatureFile,
                                                     noteText.ifBlank { null }
+                                                ).onSuccess {
+                                                    working = it
+                                                    tempIntermediates.add(it)
+                                                }
+                                            }
+
+                                            if (formFillText.isNotBlank() || includeCheckmark || includeDateStamp) {
+                                                val formOut = File(studioTmp, "form_${UUID.randomUUID()}.pdf")
+                                                studioEngine.addFormStampToPdf(
+                                                    inputPdf = working,
+                                                    outputPdf = formOut,
+                                                    pageIndex1Based = pNum,
+                                                    fieldText = formFillText,
+                                                    includeCheckmark = includeCheckmark,
+                                                    includeDate = includeDateStamp,
+                                                    yPositionFraction = stampYFraction
                                                 ).onSuccess {
                                                     working = it
                                                     tempIntermediates.add(it)
@@ -471,7 +530,7 @@ fun StudioEditorScreen(
                                                     .onSuccess { snackbarHostState.showSnackbar("Saved ${doc.title}_signed.pdf to Vault!") }
                                                     .onFailure { snackbarHostState.showSnackbar("Save error: ${it.message}") }
                                             } else {
-                                                snackbarHostState.showSnackbar("Add a signature, note, or watermark first.")
+                                                snackbarHostState.showSnackbar("Add a signature, note, form stamp, or watermark first.")
                                             }
 
                                             tempIntermediates.forEach { it.delete() }
@@ -481,7 +540,8 @@ fun StudioEditorScreen(
                                     }
                                 },
                                 enabled = markupDoc != null && !isBusy &&
-                                    (selectedSignatureFile != null || noteText.isNotBlank() || watermarkText.isNotBlank()),
+                                    (selectedSignatureFile != null || noteText.isNotBlank() || watermarkText.isNotBlank() ||
+                                        formFillText.isNotBlank() || includeCheckmark || includeDateStamp),
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Apply & Save Signed PDF Copy") }
                         }

@@ -60,6 +60,7 @@ import com.docverse.app.core.studio.CompressionLevel
 import com.docverse.app.core.studio.PdfStudioEngine
 import com.docverse.app.core.studio.StudioMargin
 import com.docverse.app.core.studio.StudioPageSize
+import com.docverse.app.core.studio.StudioTemplateKind
 import com.docverse.app.core.theme.DocverseColors
 import com.docverse.app.core.theme.DocverseGlassCard
 import com.docverse.app.core.theme.DocverseGradientButton
@@ -75,7 +76,8 @@ import java.util.UUID
 private enum class ConverterMode(val label: String) {
     IMAGES_TO_PDF("Images → PDF"),
     TEXT_TO_PDF("Notes → PDF"),
-    PDF_TO_IMAGES("PDF → Images")
+    PDF_TO_IMAGES("PDF → Images"),
+    TEMPLATES("Templates")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,6 +113,11 @@ fun StudioConverterScreen(
     var showPdfPicker by remember { mutableStateOf(false) }
     var exportPng by remember { mutableStateOf(true) }
     var pageRangeText by remember { mutableStateOf("") }
+
+    // Templates -> PDF state
+    var templateKind by remember { mutableStateOf(StudioTemplateKind.LINED) }
+    var templateTitle by remember { mutableStateOf("") }
+    var templatePageCountText by remember { mutableStateOf("2") }
 
     val studioTmp = remember { File(context.cacheDir, "studio_tmp").apply { mkdirs() } }
 
@@ -395,6 +402,66 @@ fun StudioConverterScreen(
                                 enabled = selectedPdfForImg != null && !isBusy,
                                 modifier = Modifier.fillMaxWidth()
                             ) { Text("Export Pages to Vault") }
+                        }
+                    }
+                }
+
+                ConverterMode.TEMPLATES -> {
+                    DocverseGlassCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Quick PDF Templates", fontWeight = FontWeight.SemiBold)
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                StudioTemplateKind.entries.forEach { k ->
+                                    FilterChip(
+                                        selected = templateKind == k,
+                                        onClick = { templateKind = k },
+                                        label = { Text(k.label) }
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = templateTitle,
+                                onValueChange = { templateTitle = it },
+                                label = { Text("Template Header Title (optional)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = templatePageCountText,
+                                onValueChange = { templatePageCountText = it.filter { c -> c.isDigit() } },
+                                label = { Text("Number of Pages (1–20)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FilterChip(selected = pageSize == StudioPageSize.A4, onClick = { pageSize = StudioPageSize.A4 }, label = { Text("A4") })
+                                FilterChip(selected = pageSize == StudioPageSize.LETTER, onClick = { pageSize = StudioPageSize.LETTER }, label = { Text("Letter") })
+                            }
+                            DocverseGradientButton(
+                                onClick = {
+                                    scope.launch {
+                                        isBusy = true
+                                        studioTmp.mkdirs()
+                                        val count = (templatePageCountText.toIntOrNull() ?: 1).coerceIn(1, 20)
+                                        val outPdf = File(studioTmp, "tpl_${UUID.randomUUID()}.pdf")
+                                        studioEngine.createTemplatePdf(templateKind, templateTitle, count, pageSize, outPdf)
+                                            .onSuccess { pdf ->
+                                                val safeName = "${templateTitle.trim().ifBlank { templateKind.label.replace(" ", "_") }}.pdf"
+                                                vaultRepo.importLocalFile(pdf, safeName)
+                                                    .onSuccess { snackbarHostState.showSnackbar("Created $safeName in Vault!") }
+                                                    .onFailure { snackbarHostState.showSnackbar("Save error: ${it.message}") }
+                                                pdf.delete()
+                                            }
+                                            .onFailure { snackbarHostState.showSnackbar("Failed: ${it.message}") }
+                                        isBusy = false
+                                    }
+                                },
+                                enabled = !isBusy,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Create Template PDF in Vault") }
                         }
                     }
                 }

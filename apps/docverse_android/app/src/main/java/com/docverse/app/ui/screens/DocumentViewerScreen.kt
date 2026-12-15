@@ -5,14 +5,19 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.media.MediaPlayer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.LruCache
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,6 +49,9 @@ import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.AlertDialog
@@ -56,6 +64,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -85,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.docverse.app.core.device.DeviceFileItem
 import com.docverse.app.core.device.DeviceFilesScanner
 import com.docverse.app.core.share.AppShareHelper
@@ -95,7 +105,9 @@ import com.docverse.app.core.vault.DocumentBookmark
 import com.docverse.app.core.vault.DocumentNote
 import com.docverse.app.core.vault.VaultDocument
 import com.docverse.app.core.vault.VaultRepository
+import com.docverse.app.core.viewer.OfficeAndMediaParser
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -175,11 +187,48 @@ fun DocumentViewerScreen(
     }
 
     val file = decryptedFile!!
-    when (doc.fileExtension.lowercase()) {
-        "pdf" -> PdfReaderBody(doc = doc, pdfFile = file, vaultRepo = vaultRepo, onClose = onClose)
-        "jpg", "jpeg", "png" -> ImageViewerBody(doc = doc, imageFile = file, onClose = onClose)
-        "txt" -> TextViewerBody(doc = doc, textFile = file, onClose = onClose)
-        else -> UnsupportedPreviewBody(doc = doc, onClose = onClose)
+    if (!InlinePreviewRouter(doc = doc, file = file, vaultRepo = vaultRepo, onClose = onClose)) {
+        UnsupportedPreviewBody(doc = doc, onClose = onClose)
+    }
+}
+
+@Composable
+private fun InlinePreviewRouter(
+    doc: VaultDocument,
+    file: File,
+    vaultRepo: VaultRepository,
+    onClose: () -> Unit
+): Boolean {
+    return when (doc.fileExtension.lowercase()) {
+        "pdf" -> {
+            PdfReaderBody(doc = doc, pdfFile = file, vaultRepo = vaultRepo, onClose = onClose)
+            true
+        }
+        "jpg", "jpeg", "png", "webp", "bmp" -> {
+            ImageViewerBody(doc = doc, imageFile = file, onClose = onClose)
+            true
+        }
+        "txt", "md", "json", "xml", "log", "rtf" -> {
+            TextViewerBody(doc = doc, textFile = file, onClose = onClose)
+            true
+        }
+        "docx" -> {
+            DocxViewerBody(doc = doc, docxFile = file, onClose = onClose)
+            true
+        }
+        "csv", "xlsx" -> {
+            SpreadsheetViewerBody(doc = doc, sheetFile = file, onClose = onClose)
+            true
+        }
+        "mp4", "mkv", "webm", "mov", "3gp", "m4v" -> {
+            VideoPlayerBody(doc = doc, videoFile = file, onClose = onClose)
+            true
+        }
+        "mp3", "m4a", "wav", "ogg", "aac", "flac" -> {
+            AudioPlayerBody(doc = doc, audioFile = file, onClose = onClose)
+            true
+        }
+        else -> false
     }
 }
 
@@ -258,19 +307,8 @@ fun DeviceFileViewerScreen(
 
     val file = previewFile
     if (file != null && loadError == null) {
-        when (ext) {
-            "pdf" -> {
-                PdfReaderBody(doc = syntheticDoc, pdfFile = file, vaultRepo = vaultRepo, onClose = onClose)
-                return
-            }
-            "jpg", "jpeg", "png", "webp", "bmp" -> {
-                ImageViewerBody(doc = syntheticDoc, imageFile = file, onClose = onClose)
-                return
-            }
-            "txt", "md", "csv", "json", "xml", "log" -> {
-                TextViewerBody(doc = syntheticDoc, textFile = file, onClose = onClose)
-                return
-            }
+        if (InlinePreviewRouter(doc = syntheticDoc, file = file, vaultRepo = vaultRepo, onClose = onClose)) {
+            return
         }
     }
 
@@ -898,6 +936,274 @@ private fun UnsupportedPreviewBody(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     DocverseGradientButton(onClick = onClose) { Text("Back to Vault") }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun DocxViewerBody(
+    doc: VaultDocument,
+    docxFile: File,
+    onClose: () -> Unit
+) {
+    var paragraphs by remember { mutableStateOf<List<String>?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(docxFile.absolutePath) {
+        withContext(Dispatchers.IO) {
+            runCatching { docxFile.inputStream().use { OfficeAndMediaParser.extractDocxParagraphs(it) } }
+                .onSuccess { paragraphs = it }
+                .onFailure { err = it.message ?: "Unable to parse DOCX" }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        when {
+            err != null -> Box(modifier = Modifier.fillMaxSize().padding(pad).padding(20.dp)) {
+                Text("Could not preview DOCX: $err", color = MaterialTheme.colorScheme.error)
+            }
+            paragraphs == null -> Box(modifier = Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = DocverseColors.ElectricBlue)
+            }
+            else -> SelectionContainer {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(pad).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (paragraphs!!.isEmpty()) {
+                        item { Text("No text paragraphs found in this document.") }
+                    } else {
+                        items(paragraphs!!) { p ->
+                            Text(p, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpreadsheetViewerBody(
+    doc: VaultDocument,
+    sheetFile: File,
+    onClose: () -> Unit
+) {
+    var rows by remember { mutableStateOf<List<List<String>>?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(sheetFile.absolutePath) {
+        withContext(Dispatchers.IO) {
+            runCatching {
+                if (doc.fileExtension.equals("csv", ignoreCase = true)) {
+                    OfficeAndMediaParser.parseCsvRows(sheetFile.readText())
+                } else {
+                    sheetFile.inputStream().use { OfficeAndMediaParser.extractXlsxRows(it) }
+                }
+            }
+                .onSuccess { rows = it }
+                .onFailure { err = it.message ?: "Unable to parse spreadsheet" }
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        when {
+            err != null -> Box(modifier = Modifier.fillMaxSize().padding(pad).padding(20.dp)) {
+                Text("Could not open table: $err", color = MaterialTheme.colorScheme.error)
+            }
+            rows == null -> Box(modifier = Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = DocverseColors.ElectricBlue)
+            }
+            else -> {
+                val hScroll = rememberScrollState()
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(pad).padding(12.dp).horizontalScroll(hScroll),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    items(rows!!) { r ->
+                        DocverseGlassCard {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
+                                r.forEach { cell ->
+                                    Text(
+                                        text = cell.ifBlank { "—" },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.width(120.dp),
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun VideoPlayerBody(
+    doc: VaultDocument,
+    videoFile: File,
+    onClose: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(pad)
+                .background(androidx.compose.ui.graphics.Color.Black),
+            contentAlignment = Alignment.Center
+        ) {
+            AndroidView(
+                factory = { ctx ->
+                    VideoView(ctx).apply {
+                        val mc = MediaController(ctx)
+                        mc.setAnchorView(this)
+                        setMediaController(mc)
+                        setVideoURI(Uri.fromFile(videoFile))
+                        setOnPreparedListener { it.isLooping = false; start() }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AudioPlayerBody(
+    doc: VaultDocument,
+    audioFile: File,
+    onClose: () -> Unit
+) {
+    var player by remember { mutableStateOf<MediaPlayer?>(null) }
+    var isPlaying by remember { mutableStateOf(false) }
+    var posMs by remember { mutableIntStateOf(0) }
+    var durMs by remember { mutableIntStateOf(1) }
+
+    DisposableEffect(audioFile.absolutePath) {
+        val mp = MediaPlayer().apply {
+            runCatching {
+                setDataSource(audioFile.absolutePath)
+                prepare()
+                durMs = duration.coerceAtLeast(1)
+                start()
+                isPlaying = true
+                setOnCompletionListener { isPlaying = false }
+            }
+        }
+        player = mp
+        onDispose {
+            runCatching { mp.stop() }
+            runCatching { mp.release() }
+        }
+    }
+
+    LaunchedEffect(player, isPlaying) {
+        while (player != null && isPlaying) {
+            runCatching { posMs = player!!.currentPosition }
+            delay(400L)
+        }
+    }
+
+    fun fmtMs(ms: Int): String {
+        val totalSec = (ms / 1000).coerceAtLeast(0)
+        return "%d:%02d".format(totalSec / 60, totalSec % 60)
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(doc.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    IconButton(onClick = onClose) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                    }
+                }
+            )
+        }
+    ) { pad ->
+        Box(
+            modifier = Modifier.fillMaxSize().padding(pad).padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            DocverseGlassCard(modifier = Modifier.fillMaxWidth(), highlightBorder = true) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = DocverseColors.ElectricBlue, modifier = Modifier.size(64.dp))
+                    Text(doc.originalFilename, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Slider(
+                        value = posMs.toFloat().coerceIn(0f, durMs.toFloat()),
+                        onValueChange = { next ->
+                            posMs = next.toInt()
+                            runCatching { player?.seekTo(posMs) }
+                        },
+                        valueRange = 0f..durMs.toFloat()
+                    )
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(fmtMs(posMs), style = MaterialTheme.typography.labelSmall)
+                        Text(fmtMs(durMs), style = MaterialTheme.typography.labelSmall)
+                    }
+                    DocverseGradientButton(onClick = {
+                        val mp = player ?: return@DocverseGradientButton
+                        if (mp.isPlaying) {
+                            mp.pause()
+                            isPlaying = false
+                        } else {
+                            mp.start()
+                            isPlaying = true
+                        }
+                    }) {
+                        Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, contentDescription = null)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isPlaying) "Pause" else "Play")
+                    }
                 }
             }
         }

@@ -183,6 +183,9 @@ fun ConnectScreen(
     val relayTmpDir = remember { File(context.cacheDir, "connect_tmp").apply { mkdirs() } }
     val nearbyManager = remember { NearbyTransferManager(context, vaultRepo, connectDb) }
     val nearbyState by nearbyManager.state.collectAsStateWithLifecycle()
+    val selectedBroadcastPeerKeys = remember { mutableStateListOf<String>() }
+    var isBroadcastingGroup by remember { mutableStateOf(false) }
+    var broadcastStatusText by remember { mutableStateOf<String?>(null) }
     var manualHostPort by remember { mutableStateOf("") }
     var nearbyPermissionsOk by remember { mutableStateOf(nearbyManager.hasBluetoothPermissions()) }
 
@@ -867,7 +870,7 @@ fun ConnectScreen(
                             }
 
                             if (savedContacts.isNotEmpty()) {
-                                Text("Saved Frequent Contacts", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                                Text("Saved Frequent Contacts (tap to select for broadcast)", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -875,11 +878,17 @@ fun ConnectScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     savedContacts.forEach { contact ->
+                                        val contactKey = if (contact.lastPeerRef.contains(":")) "manual:${contact.lastPeerRef}" else ""
+                                        val isContactSelected = contactKey.isNotEmpty() && selectedBroadcastPeerKeys.contains(contactKey)
                                         FilterChip(
-                                            selected = false,
+                                            selected = isContactSelected,
                                             onClick = {
                                                 if (!nearbyState.isDiscovering) nearbyManager.startDiscovery()
-                                                if (contact.lastPeerRef.contains(":")) manualHostPort = contact.lastPeerRef
+                                                if (contact.lastPeerRef.contains(":")) {
+                                                    manualHostPort = contact.lastPeerRef
+                                                    if (isContactSelected) selectedBroadcastPeerKeys.remove(contactKey)
+                                                    else selectedBroadcastPeerKeys.add(contactKey)
+                                                }
                                             },
                                             leadingIcon = { Icon(Icons.Rounded.Person, null, modifier = Modifier.size(15.dp)) },
                                             label = { Text(contact.displayName) }
@@ -889,6 +898,7 @@ fun ConnectScreen(
                             }
 
                             nearbyState.peers.forEach { peer ->
+                                val peerKey = "${peer.transport.name}:${peer.id}"
                                 val friendlyName = connectDb.friendlyNameForPeer(peer.name)
                                 Row(
                                     modifier = Modifier
@@ -897,6 +907,16 @@ fun ConnectScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
+                                    Checkbox(
+                                        checked = selectedBroadcastPeerKeys.contains(peerKey),
+                                        onCheckedChange = { checked ->
+                                            if (checked) {
+                                                if (!selectedBroadcastPeerKeys.contains(peerKey)) selectedBroadcastPeerKeys.add(peerKey)
+                                            } else {
+                                                selectedBroadcastPeerKeys.remove(peerKey)
+                                            }
+                                        }
+                                    )
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = if (friendlyName != peer.name) "$friendlyName (${peer.name})" else peer.name,
@@ -925,9 +945,76 @@ fun ConnectScreen(
                                                     }
                                             }
                                         },
-                                        enabled = selectedSendDocs.isNotEmpty() && !nearbyState.isTransferring
+                                        enabled = selectedSendDocs.isNotEmpty() && !nearbyState.isTransferring && !isBroadcastingGroup
                                     ) { Text("Send") }
                                 }
+                            }
+
+                            if (selectedBroadcastPeerKeys.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    DocverseGradientButton(
+                                        onClick = {
+                                            scope.launch {
+                                                isBroadcastingGroup = true
+                                                var sentOk = 0
+                                                var sentFail = 0
+                                                val docs = selectedSendDocs.toList()
+                                                val keysSnapshot = selectedBroadcastPeerKeys.toList()
+                                                for (idx in keysSnapshot.indices) {
+                                                    val key = keysSnapshot[idx]
+                                                    val targetPeer = if (key.startsWith("manual:")) {
+                                                        val parts = key.removePrefix("manual:").split(":")
+                                                        val h = parts.getOrNull(0).orEmpty()
+                                                        val p = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                                                        if (h.isNotBlank() && p > 0) {
+                                                            DiscoveredNearbyPeer("manual_$h", h, NearbyTransport.WIFI_LOCAL, h, p)
+                                                        } else null
+                                                    } else {
+                                                        nearbyState.peers.firstOrNull { "${it.transport.name}:${it.id}" == key }
+                                                    }
+                                                    if (targetPeer == null) {
+                                                        sentFail++
+                                                        continue
+                                                    }
+                                                    broadcastStatusText = "Broadcasting ${idx + 1}/${keysSnapshot.size} → ${connectDb.friendlyNameForPeer(targetPeer.name)}…"
+                                                    val res = nearbyManager.sendToPeer(targetPeer, docs, optionalMsg)
+                                                    if (res.isSuccess) sentOk++ else sentFail++
+                                                }
+                                                historyList = connectDb.getHistory()
+                                                broadcastStatusText = "Group Broadcast complete: $sentOk succeeded, $sentFail failed."
+                                                if (sentFail == 0 && sentOk > 0) {
+                                                    selectedSendDocs.clear()
+                                                    selectedBroadcastPeerKeys.clear()
+                                                    optionalMsg = ""
+                                                }
+                                                isBroadcastingGroup = false
+                                                snackbarHostState.showSnackbar(broadcastStatusText!!)
+                                            }
+                                        },
+                                        enabled = selectedSendDocs.isNotEmpty() && !nearbyState.isTransferring && !isBroadcastingGroup,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            if (isBroadcastingGroup) "Broadcasting…"
+                                            else "Broadcast to ${selectedBroadcastPeerKeys.size} Device(s)"
+                                        )
+                                    }
+                                    OutlinedButton(
+                                        onClick = { selectedBroadcastPeerKeys.clear() },
+                                        enabled = !isBroadcastingGroup
+                                    ) { Text("Clear") }
+                                }
+                            }
+                            if (!broadcastStatusText.isNullOrBlank()) {
+                                Text(
+                                    text = broadcastStatusText!!,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = DocverseColors.EmeraldOk
+                                )
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

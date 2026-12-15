@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -96,6 +97,7 @@ import com.docverse.app.core.device.DeleteDeviceResult
 import com.docverse.app.core.device.DeviceFileCategory
 import com.docverse.app.core.device.DeviceFileItem
 import com.docverse.app.core.device.DeviceFilesScanner
+import com.docverse.app.core.device.PureDeviceFileClassifier
 import com.docverse.app.core.share.AppShareHelper
 import com.docverse.app.core.theme.DocverseColors
 import com.docverse.app.core.theme.DocverseGlassCard
@@ -110,6 +112,12 @@ import kotlinx.coroutines.launch
 
 enum class VaultTabMode {
     DEVICE, LIBRARY, FAVORITES, DUPLICATES, TRASH
+}
+
+private enum class DeviceCleanupMode(val label: String) {
+    ALL("All"),
+    LARGE("Large >50 MB"),
+    DUPLICATES("Duplicate Media/Files")
 }
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
@@ -131,6 +139,7 @@ fun VaultScreen(
     var searchQuery by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf(VaultTypeFilter.ALL) }
     var deviceCategory by remember { mutableStateOf(DeviceFileCategory.ALL) }
+    var deviceCleanupMode by remember { mutableStateOf(DeviceCleanupMode.ALL) }
     var sortOrder by remember { mutableStateOf(VaultSortOrder.DATE_DESC) }
     var selectedDocIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var isImporting by remember { mutableStateOf(false) }
@@ -254,12 +263,20 @@ fun VaultScreen(
         }
     }
 
-    val filteredDeviceFiles = remember(deviceFiles, searchQuery, deviceCategory, sortOrder) {
+    val largeDeviceFiles = remember(deviceFiles) { PureDeviceFileClassifier.findLargeFiles(deviceFiles) }
+    val duplicateDeviceFiles = remember(deviceFiles) { PureDeviceFileClassifier.findPotentialDuplicates(deviceFiles) }
+
+    val filteredDeviceFiles = remember(deviceFiles, largeDeviceFiles, duplicateDeviceFiles, searchQuery, deviceCategory, deviceCleanupMode, sortOrder) {
         val q = searchQuery.trim().lowercase()
+        val cleanupBase = when (deviceCleanupMode) {
+            DeviceCleanupMode.ALL -> deviceFiles
+            DeviceCleanupMode.LARGE -> largeDeviceFiles
+            DeviceCleanupMode.DUPLICATES -> duplicateDeviceFiles
+        }
         val byCat = if (deviceCategory == DeviceFileCategory.ALL) {
-            deviceFiles
+            cleanupBase
         } else {
-            deviceFiles.filter { it.category == deviceCategory }
+            cleanupBase.filter { it.category == deviceCategory }
         }
         val searched = if (q.isBlank()) byCat else byCat.filter { item ->
             item.name.lowercase().contains(q) ||
@@ -494,6 +511,31 @@ fun VaultScreen(
                             }
                         )
                     }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    FilterChip(
+                        selected = deviceCleanupMode == DeviceCleanupMode.ALL,
+                        onClick = { deviceCleanupMode = DeviceCleanupMode.ALL },
+                        label = { Text("Storage Cleaner: All") }
+                    )
+                    FilterChip(
+                        selected = deviceCleanupMode == DeviceCleanupMode.LARGE,
+                        onClick = { deviceCleanupMode = DeviceCleanupMode.LARGE },
+                        label = {
+                            val totalBig = largeDeviceFiles.sumOf { it.sizeBytes }
+                            Text("Large (${largeDeviceFiles.size} • ${AppShareHelper.formatBytes(totalBig)})")
+                        }
+                    )
+                    FilterChip(
+                        selected = deviceCleanupMode == DeviceCleanupMode.DUPLICATES,
+                        onClick = { deviceCleanupMode = DeviceCleanupMode.DUPLICATES },
+                        label = { Text("Duplicates (${duplicateDeviceFiles.size})") }
+                    )
                 }
             } else {
                 Row(
@@ -1275,6 +1317,7 @@ private fun DeviceFileRowCard(
         DeviceFileCategory.PDF -> Icons.Rounded.PictureAsPdf
         DeviceFileCategory.PHOTOS -> Icons.Rounded.Image
         DeviceFileCategory.VIDEOS -> Icons.Rounded.VideoFile
+        DeviceFileCategory.AUDIO -> Icons.Rounded.AudioFile
         DeviceFileCategory.ARCHIVES -> Icons.Rounded.FolderZip
         else -> Icons.Rounded.Description
     }

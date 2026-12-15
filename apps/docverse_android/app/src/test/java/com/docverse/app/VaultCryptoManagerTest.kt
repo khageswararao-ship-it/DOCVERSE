@@ -5,6 +5,7 @@ import com.docverse.app.core.backup.BackupEntryPayload
 import com.docverse.app.core.backup.PureBackupPackager
 import com.docverse.app.core.connect.ConnectCrypto
 import com.docverse.app.core.device.DeviceFileCategory
+import com.docverse.app.core.device.DeviceFileItem
 import com.docverse.app.core.device.PureDeviceFileClassifier
 import com.docverse.app.core.insights.PureInsightsMath
 import com.docverse.app.core.schedule.TimeLockPackage
@@ -13,6 +14,7 @@ import com.docverse.app.core.security.PureLockoutPolicy
 import com.docverse.app.core.security.PureReferralVerifier
 import com.docverse.app.core.security.PureVaultCrypto
 import com.docverse.app.core.vault.VaultDocument
+import com.docverse.app.core.viewer.OfficeAndMediaParser
 import com.docverse.app.core.workspace.PureWorkspacePolicy
 import com.docverse.app.core.workspace.WorkspaceMember
 import com.docverse.app.core.workspace.WorkspaceRole
@@ -234,11 +236,16 @@ class VaultCryptoManagerTest {
         assertEquals(DeviceFileCategory.PDF, PureDeviceFileClassifier.classifyExtension("PDF"))
         assertEquals(DeviceFileCategory.PHOTOS, PureDeviceFileClassifier.classifyExtension("jpg"))
         assertEquals(DeviceFileCategory.VIDEOS, PureDeviceFileClassifier.classifyExtension(".mp4"))
+        assertEquals(DeviceFileCategory.AUDIO, PureDeviceFileClassifier.classifyExtension("mp3"))
         assertEquals(DeviceFileCategory.DOCS, PureDeviceFileClassifier.classifyExtension("docx"))
         assertEquals(DeviceFileCategory.ARCHIVES, PureDeviceFileClassifier.classifyExtension("apk"))
         assertTrue(PureDeviceFileClassifier.isInlineViewableExtension("pdf"))
         assertTrue(PureDeviceFileClassifier.isInlineViewableExtension("png"))
-        assertFalse(PureDeviceFileClassifier.isInlineViewableExtension("mp4"))
+        assertTrue(PureDeviceFileClassifier.isInlineViewableExtension("mp4"))
+        assertTrue(PureDeviceFileClassifier.isInlineViewableExtension("mp3"))
+        assertTrue(PureDeviceFileClassifier.isInlineViewableExtension("docx"))
+        assertTrue(PureDeviceFileClassifier.isInlineViewableExtension("xlsx"))
+        assertFalse(PureDeviceFileClassifier.isInlineViewableExtension("apk"))
     }
 
     @Test
@@ -362,5 +369,29 @@ class VaultCryptoManagerTest {
         assertEquals(30L, PureLockoutPolicy.computeCooldownSeconds(7))
         assertEquals(120L, PureLockoutPolicy.computeCooldownSeconds(8))
         assertEquals(120L, PureLockoutPolicy.computeCooldownSeconds(12))
+    }
+
+    @Test
+    fun officeParserParsesQuotedCsvRows() {
+        val rows = OfficeAndMediaParser.parseCsvRows("Name,Role,Note\n\"Rao, K\",Creator,\"Line \"\"1\"\"\"\nUser,Viewer,Free")
+        assertEquals(3, rows.size)
+        assertEquals(listOf("Name", "Role", "Note"), rows[0])
+        assertEquals(listOf("Rao, K", "Creator", "Line \"1\""), rows[1])
+        assertEquals(listOf("User", "Viewer", "Free"), rows[2])
+    }
+
+    @Test
+    fun deviceStorageCleanerFindsLargeAndDuplicateFiles() {
+        val items = listOf(
+            DeviceFileItem("1", "movie.mp4", null, null, "mp4", "video/mp4", 65L * 1024L * 1024L, 100L, DeviceFileCategory.VIDEOS, "Movies"),
+            DeviceFileItem("2", "notes.pdf", null, null, "pdf", "application/pdf", 25_000L, 100L, DeviceFileCategory.PDF, "Download"),
+            DeviceFileItem("3", "notes.pdf", null, null, "pdf", "application/pdf", 25_000L, 200L, DeviceFileCategory.PDF, "Documents"),
+            DeviceFileItem("4", "notes.pdf", null, null, "pdf", "application/pdf", 40_000L, 300L, DeviceFileCategory.PDF, "Other")
+        )
+        val large = PureDeviceFileClassifier.findLargeFiles(items)
+        assertEquals(listOf("1"), large.map { it.id })
+
+        val dups = PureDeviceFileClassifier.findPotentialDuplicates(items)
+        assertEquals(listOf("2", "3"), dups.map { it.id })
     }
 }

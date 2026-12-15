@@ -28,6 +28,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.min
 
 enum class StudioPageSize(val label: String, val widthPt: Int, val heightPt: Int) {
@@ -46,6 +49,13 @@ enum class CompressionLevel(val label: String, val jpegQuality: Int, val dpiScal
     LOW("Low (Best Quality)", 85, 1.5f),
     MEDIUM("Medium (Balanced)", 65, 1.15f),
     HIGH("High (Smallest Size)", 42, 0.85f)
+}
+
+enum class StudioTemplateKind(val label: String) {
+    BLANK("Blank Page"),
+    LINED("Ruled Lined"),
+    GRID("Graph Grid"),
+    CHECKLIST("To-Do Checklist")
 }
 
 data class PageEditInstruction(
@@ -542,5 +552,145 @@ class PdfStudioEngine(context: Context) {
         }
         val loadOpts = BitmapFactory.Options().apply { inSampleSize = sample }
         return BitmapFactory.decodeFile(file.absolutePath, loadOpts)
+    }
+
+    /** Generates clean blank, ruled lined, graph grid, or checklist PDFs ready for notes or printing. */
+    suspend fun createTemplatePdf(
+        kind: StudioTemplateKind,
+        title: String,
+        pageCount: Int,
+        pageSize: StudioPageSize = StudioPageSize.A4,
+        outputPdf: File
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val width = if (pageSize == StudioPageSize.FIT_IMAGE) 595 else pageSize.widthPt
+            val height = if (pageSize == StudioPageSize.FIT_IMAGE) 842 else pageSize.heightPt
+            val safePages = pageCount.coerceIn(1, 20)
+
+            val doc = PdfDocument()
+            try {
+                val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(208, 216, 228)
+                    strokeWidth = 0.8f
+                    style = Paint.Style.STROKE
+                }
+                val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(79, 134, 247)
+                    strokeWidth = 1.2f
+                    style = Paint.Style.STROKE
+                }
+                val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(24, 34, 56)
+                    textSize = 15f
+                    isFakeBoldText = true
+                }
+
+                for (p in 1..safePages) {
+                    val pageInfo = PdfDocument.PageInfo.Builder(width, height, p).create()
+                    val page = doc.startPage(pageInfo)
+                    val canvas = page.canvas
+                    canvas.drawColor(Color.WHITE)
+
+                    var topOffset = 44f
+                    if (title.isNotBlank() && p == 1) {
+                        canvas.drawText(title.trim(), 42f, 44f, titlePaint)
+                        canvas.drawLine(42f, 52f, width - 42f, 52f, accentPaint)
+                        topOffset = 74f
+                    }
+
+                    when (kind) {
+                        StudioTemplateKind.BLANK -> Unit
+                        StudioTemplateKind.LINED -> {
+                            var y = topOffset
+                            while (y < height - 42f) {
+                                canvas.drawLine(42f, y, width - 42f, y, linePaint)
+                                y += 24f
+                            }
+                            canvas.drawLine(76f, topOffset - 12f, 76f, height - 42f, accentPaint)
+                        }
+                        StudioTemplateKind.GRID -> {
+                            val step = 20f
+                            var x = 40f
+                            while (x <= width - 40f) {
+                                canvas.drawLine(x, topOffset, x, height - 40f, linePaint)
+                                x += step
+                            }
+                            var y = topOffset
+                            while (y <= height - 40f) {
+                                canvas.drawLine(40f, y, width - 40f, y, linePaint)
+                                y += step
+                            }
+                        }
+                        StudioTemplateKind.CHECKLIST -> {
+                            var y = topOffset + 12f
+                            while (y < height - 42f) {
+                                canvas.drawRect(44f, y - 11f, 58f, y + 3f, accentPaint)
+                                canvas.drawLine(70f, y + 3f, width - 42f, y + 3f, linePaint)
+                                y += 28f
+                            }
+                        }
+                    }
+                    doc.finishPage(page)
+                }
+
+                outputPdf.parentFile?.mkdirs()
+                FileOutputStream(outputPdf).use { doc.writeTo(it) }
+                outputPdf
+            } finally {
+                doc.close()
+            }
+        }
+    }
+
+    /** Places a form-fill text field, optional verified checkmark stamp, and/or today's date stamp onto a page. */
+    suspend fun addFormStampToPdf(
+        inputPdf: File,
+        outputPdf: File,
+        pageIndex1Based: Int,
+        fieldText: String,
+        includeCheckmark: Boolean,
+        includeDate: Boolean,
+        yPositionFraction: Float = 0.28f
+    ): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val stampParts = mutableListOf<String>()
+            if (includeCheckmark) stampParts.add("[YES]")
+            if (fieldText.isNotBlank()) stampParts.add(fieldText.trim())
+            if (includeDate) {
+                val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                stampParts.add("Date: $dateStr")
+            }
+            require(stampParts.isNotEmpty()) { "Enter form text or select a checkmark/date stamp." }
+            val fullText = stampParts.joinToString("   ")
+
+            outputPdf.parentFile?.mkdirs()
+            PDDocument.load(inputPdf).use { doc ->
+                val targetIndex = (pageIndex1Based - 1).coerceIn(0, (doc.numberOfPages - 1).coerceAtLeast(0))
+                val page = doc.getPage(targetIndex)
+                val mb = page.mediaBox
+                val x = mb.lowerLeftX + 42f
+                val y = mb.upperRightY - (mb.height * yPositionFraction.coerceIn(0.08f, 0.90f))
+
+                PDPageContentStream(doc, page, PDPageContentStream.AppendMode.APPEND, true, true).use { cs ->
+                    cs.setNonStrokingColor(20, 62, 140)
+                    cs.beginText()
+                    cs.setFont(PDType1Font.HELVETICA_BOLD, 11.5f)
+                    cs.newLineAtOffset(x, y)
+                    cs.showText(sanitizePdfAscii(fullText))
+                    cs.endText()
+                }
+                doc.save(outputPdf)
+            }
+            outputPdf
+        }
+    }
+
+    private fun sanitizePdfAscii(raw: String): String {
+        val replaced = raw.replace("✓", "YES")
+        return buildString(replaced.length) {
+            for (ch in replaced) {
+                append(if (ch.code in 32..126) ch else ' ')
+            }
+        }
     }
 }

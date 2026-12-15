@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -57,6 +58,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.docverse.app.BuildConfig
 import com.docverse.app.R
 import com.docverse.app.core.security.AppLockUiState
 import com.docverse.app.core.theme.DocverseColors
@@ -81,7 +83,9 @@ fun SettingsScreen(
     onOpenInsightsAndAutomation: () -> Unit,
     onSubmitFriendReceipt: (String) -> Result<Int>,
     onUpdateUserName: (String) -> Result<Unit>,
-    onShareApk: () -> Unit
+    onShareApk: () -> Unit,
+    isCheckingUpdate: Boolean = false,
+    onCheckForUpdates: () -> Unit = {}
 ) {
     var showChangePwdDialog by remember { mutableStateOf(false) }
     var showVerifyReceiptDialog by remember { mutableStateOf(false) }
@@ -337,13 +341,23 @@ fun SettingsScreen(
                         .clip(RoundedCornerShape(14.dp))
                 )
                 Spacer(modifier = Modifier.height(12.dp))
-                Text("DOCVERSE v1.0", fontWeight = FontWeight.Bold)
+                Text("DOCVERSE v${BuildConfig.VERSION_NAME}", fontWeight = FontWeight.Bold)
                 Text(
                     text = "Free, ad-free private document workspace & file manager. Share the offline installer directly with anyone.",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = onCheckForUpdates,
+                    enabled = !isCheckingUpdate,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(if (isCheckingUpdate) "Checking for Updates…" else "Check for Updates (OTA)")
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 DocverseGradientButton(
                     onClick = onShareApk,
                     modifier = Modifier.fillMaxWidth()

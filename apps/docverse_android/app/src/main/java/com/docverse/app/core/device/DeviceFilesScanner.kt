@@ -28,6 +28,7 @@ enum class DeviceFileCategory(val label: String) {
     DOCS("Docs & Text"),
     PHOTOS("Photos"),
     VIDEOS("Videos"),
+    AUDIO("Audio"),
     ARCHIVES("Archives & APK")
 }
 
@@ -42,6 +43,9 @@ object PureDeviceFileClassifier {
     private val videoExtensions = setOf(
         "mp4", "mkv", "mov", "webm", "avi", "3gp", "m4v"
     )
+    private val audioExtensions = setOf(
+        "mp3", "m4a", "wav", "ogg", "aac", "flac"
+    )
     private val archiveExtensions = setOf(
         "zip", "rar", "7z", "tar", "gz", "apk", "pdfvault", "dvlock"
     )
@@ -53,6 +57,7 @@ object PureDeviceFileClassifier {
             ext in docExtensions -> DeviceFileCategory.DOCS
             ext in photoExtensions -> DeviceFileCategory.PHOTOS
             ext in videoExtensions -> DeviceFileCategory.VIDEOS
+            ext in audioExtensions -> DeviceFileCategory.AUDIO
             ext in archiveExtensions -> DeviceFileCategory.ARCHIVES
             else -> DeviceFileCategory.DOCS
         }
@@ -64,6 +69,7 @@ object PureDeviceFileClassifier {
             ext in docExtensions ||
             ext in photoExtensions ||
             ext in videoExtensions ||
+            ext in audioExtensions ||
             ext in archiveExtensions
     }
 
@@ -71,7 +77,23 @@ object PureDeviceFileClassifier {
         val ext = extension.trim().lowercase(Locale.ROOT).removePrefix(".")
         return ext == "pdf" ||
             ext in setOf("jpg", "jpeg", "png", "webp", "bmp") ||
-            ext in setOf("txt", "md", "csv", "json", "xml", "log")
+            ext in setOf("txt", "md", "csv", "json", "xml", "log", "docx", "xlsx") ||
+            ext in videoExtensions ||
+            ext in audioExtensions
+    }
+
+    fun findLargeFiles(
+        items: List<DeviceFileItem>,
+        minBytes: Long = 50L * 1024L * 1024L
+    ): List<DeviceFileItem> = items.filter { it.sizeBytes >= minBytes }.sortedByDescending { it.sizeBytes }
+
+    fun findPotentialDuplicates(items: List<DeviceFileItem>): List<DeviceFileItem> {
+        return items
+            .filter { it.sizeBytes > 1024L }
+            .groupBy { it.name.trim().lowercase(Locale.ROOT) to it.sizeBytes }
+            .values
+            .filter { it.size > 1 }
+            .flatMap { group -> group.sortedBy { it.lastModifiedMs } }
     }
 
     fun inferMimeType(extension: String): String {
@@ -84,7 +106,12 @@ object PureDeviceFileClassifier {
             "mp4" -> "video/mp4"
             "mkv" -> "video/x-matroska"
             "webm" -> "video/webm"
-            "txt", "md", "log", "csv" -> "text/plain"
+            "mp3" -> "audio/mpeg"
+            "m4a" -> "audio/mp4"
+            "wav" -> "audio/wav"
+            "ogg" -> "audio/ogg"
+            "txt", "md", "log" -> "text/plain"
+            "csv" -> "text/csv"
             "json" -> "application/json"
             "xml" -> "text/xml"
             "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"

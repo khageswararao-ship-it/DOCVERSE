@@ -56,12 +56,16 @@ func main() {
 		})
 	})
 	mux.HandleFunc("GET /v1/app/version", func(w http.ResponseWriter, _ *http.Request) {
+		dlURL := os.Getenv("DOCVERSE_APK_URL")
+		if dlURL == "" {
+			dlURL = "https://github.com/khageswararao-ship-it/DOCVERSE/releases/download/v1.0.2/DOCVERSE_Release.apk"
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"version_code":  2,
-			"version_name":  "1.0.1",
-			"download_url":  os.Getenv("DOCVERSE_APK_URL"),
-			"release_notes": "Hidden server URL, direct All-Mobile file sending without moving to Vault, and automatic in-app update notifications.",
+			"version_code":  3,
+			"version_name":  "1.0.2",
+			"download_url":  dlURL,
+			"release_notes": "In-app auto-installer, built-in Audio/Video & DOCX/XLSX/CSV viewer, Storage Cleaner, Group Broadcast Share, PDF Templates/Form Stamp, and Home Widget.",
 		})
 	})
 	healthHandler := func(w http.ResponseWriter, _ *http.Request) {
