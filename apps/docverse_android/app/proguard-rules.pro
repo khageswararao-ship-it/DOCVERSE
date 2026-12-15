@@ -1,7 +1,4 @@
 # DOCVERSE R8 / ProGuard Configuration
--optimizationpasses 3
--repackageclasses 'o'
--allowaccessmodification
 
 # Strip debug & verbose logging in release builds
 -assumenosideeffects class android.util.Log {
@@ -14,6 +11,7 @@
 
 # Preserve entry points & Android components
 -keep public class com.docverse.app.MainActivity
+-keep public class com.docverse.app.widget.DocverseWidgetProvider
 -keep public class com.docverse.app.core.schedule.ScheduleWorker
 -keep public class com.docverse.app.core.backup.AutoBackupWorker
 
@@ -36,8 +34,16 @@
 -keep class com.journeyapps.barcodescanner.** { *; }
 -dontwarn com.google.zxing.**
 
-# Biometric & WorkManager reflection hooks
--keepclassmembers class * extends androidx.work.Worker {
+# Biometric, WorkManager, Room & AppStartup reflection hooks
+-keep class * extends androidx.work.ListenableWorker {
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
+-keep class * extends androidx.room.RoomDatabase {
+    public <init>();
+}
+-keep class * extends androidx.room.RoomOpenHelper$Delegate { *; }
+-keep class androidx.work.** { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.startup.** { *; }
+-keep class androidx.sqlite.** { *; }
 -keep class androidx.biometric.** { *; }
