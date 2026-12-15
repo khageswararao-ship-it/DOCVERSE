@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,12 +50,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.docverse.app.BuildConfig
 import com.docverse.app.R
 import com.docverse.app.core.security.AppLockUiState
 import com.docverse.app.core.share.AppShareHelper
 import com.docverse.app.core.theme.DocverseColors
 import com.docverse.app.core.theme.DocverseGlassCard
 import com.docverse.app.core.theme.DocverseGradientButton
+import com.docverse.app.core.update.AvailableAppUpdate
 import com.docverse.app.core.vault.VaultDocument
 import com.docverse.app.core.vault.VaultUiState
 
@@ -71,7 +74,10 @@ fun HomeScreen(
     onOpenInsights: () -> Unit,
     onOpenAutomation: () -> Unit,
     onQuickShareVault: (VaultDocument) -> Unit = {},
-    onShareApk: () -> Unit
+    onShareApk: () -> Unit,
+    latestUpdate: AvailableAppUpdate? = null,
+    isCheckingUpdate: Boolean = false,
+    onOpenVersionUpdateDialog: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val (freeBytes, totalBytes) = remember { AppShareHelper.getDeviceFreeSpaceSummary() }
@@ -137,6 +143,69 @@ fun HomeScreen(
                         Icon(Icons.Rounded.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("Lock")
+                    }
+                }
+            }
+        }
+
+        // App Version Details & One-Tap Auto-Updater Card
+        DocverseGlassCard(
+            modifier = Modifier.fillMaxWidth(),
+            highlightBorder = latestUpdate != null
+        ) {
+            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Icon(
+                            imageVector = Icons.Rounded.SystemUpdate,
+                            contentDescription = null,
+                            tint = if (latestUpdate != null) DocverseColors.EmeraldOk else DocverseColors.ElectricBlue
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text(
+                                text = if (latestUpdate != null) {
+                                    "Update Ready: v${latestUpdate.versionName}"
+                                } else {
+                                    "DOCVERSE v${BuildConfig.VERSION_NAME}"
+                                },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (latestUpdate != null) {
+                                    latestUpdate.releaseNotes.ifBlank { "Tap below to install the latest version automatically." }
+                                } else {
+                                    "Build ${BuildConfig.VERSION_CODE} • Check & install updates online"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                if (latestUpdate != null) {
+                    DocverseGradientButton(
+                        onClick = onOpenVersionUpdateDialog,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Update Now to v${latestUpdate.versionName}")
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onOpenVersionUpdateDialog,
+                        enabled = !isCheckingUpdate,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(if (isCheckingUpdate) "Checking Version…" else "Version Details & Check Updates")
                     }
                 }
             }

@@ -482,7 +482,7 @@ class VaultCryptoManager(context: Context) {
             VaultPreferences(
                 lockDelaySeconds = json.optInt("lock_delay_sec", 0),
                 biometricEnabled = json.optBoolean("biometric_enabled", false),
-                darkTheme = json.optBoolean("dark_theme", true),
+                darkTheme = json.optBoolean("dark_theme", false),
                 userName = json.optString("user_name", ""),
                 agreedToRules = json.optBoolean("agreed_to_rules", false),
                 ownReferralTag = rawTag,
@@ -559,7 +559,7 @@ class VaultCryptoManager(context: Context) {
 data class VaultPreferences(
     val lockDelaySeconds: Int = 0,
     val biometricEnabled: Boolean = false,
-    val darkTheme: Boolean = true,
+    val darkTheme: Boolean = false,
     val userName: String = "",
     val agreedToRules: Boolean = false,
     val ownReferralTag: String = "",

@@ -27,7 +27,7 @@ data class AppLockUiState(
     val lockDelaySeconds: Int = 0,
     val biometricEnabled: Boolean = false,
     val isBiometricHardwareAvailable: Boolean = false,
-    val isDarkTheme: Boolean = true,
+    val isDarkTheme: Boolean = false,
     val userName: String = "",
     val agreedToRules: Boolean = false,
     val ownReferralCode: String = "",

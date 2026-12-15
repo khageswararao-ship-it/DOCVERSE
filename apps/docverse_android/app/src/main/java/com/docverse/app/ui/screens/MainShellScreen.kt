@@ -45,6 +45,7 @@ import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.WifiTethering
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -141,6 +142,7 @@ fun MainShellScreen(
     var connectSeedDoc by remember { mutableStateOf<VaultDocument?>(null) }
     var connectSeedTab by remember { mutableStateOf(0) }
     var availableUpdate by remember { mutableStateOf<AvailableAppUpdate?>(null) }
+    var showVersionUpdateDialog by remember { mutableStateOf(false) }
     var updateDownloading by remember { mutableStateOf(false) }
     var updateProgress by remember { mutableFloatStateOf(0f) }
     var downloadedApkFile by remember { mutableStateOf<java.io.File?>(null) }
@@ -184,7 +186,27 @@ fun MainShellScreen(
         AppUpdateManager.checkForUpdate().onSuccess { update ->
             if (update != null) {
                 availableUpdate = update
+                showVersionUpdateDialog = true
                 postUpdateNotification(context, update.versionName, update.releaseNotes, update.downloadUrl)
+            }
+        }
+    }
+
+    val openVersionUpdateCenter: () -> Unit = {
+        showVersionUpdateDialog = true
+        if (availableUpdate == null && !isCheckingUpdate && !updateDownloading) {
+            isCheckingUpdate = true
+            updateError = null
+            scope.launch {
+                AppUpdateManager.checkForUpdate()
+                    .onSuccess { upd ->
+                        isCheckingUpdate = false
+                        availableUpdate = upd
+                    }
+                    .onFailure { err ->
+                        isCheckingUpdate = false
+                        updateError = "Could not check updates: ${err.message ?: "Check internet connection"}"
+                    }
             }
         }
     }
@@ -401,7 +423,10 @@ fun MainShellScreen(
                         onOpenInsights = { insightsInitialTab = InsightsAutomationTab.INSIGHTS },
                         onOpenAutomation = { insightsInitialTab = InsightsAutomationTab.AUTOMATION },
                         onQuickShareVault = { doc -> quickShareTarget = QuickShareTarget.Vault(doc) },
-                        onShareApk = shareApkAction
+                        onShareApk = shareApkAction,
+                        latestUpdate = availableUpdate,
+                        isCheckingUpdate = isCheckingUpdate,
+                        onOpenVersionUpdateDialog = openVersionUpdateCenter
                     )
                     DocverseRoute.VAULT -> VaultScreen(
                         vaultRepo = vaultRepo,
@@ -460,14 +485,15 @@ fun MainShellScreen(
                         onCheckForUpdates = {
                             if (!isCheckingUpdate) {
                                 isCheckingUpdate = true
+                                updateError = null
                                 scope.launch {
                                     AppUpdateManager.checkForUpdate()
                                         .onSuccess { upd ->
                                             isCheckingUpdate = false
+                                            availableUpdate = upd
                                             if (upd != null) {
                                                 downloadedApkFile = null
-                                                updateError = null
-                                                availableUpdate = upd
+                                                showVersionUpdateDialog = true
                                             } else {
                                                 snackbarHostState.showSnackbar("DOCVERSE v${BuildConfig.VERSION_NAME} is already up to date.")
                                             }
@@ -570,6 +596,31 @@ fun MainShellScreen(
                         }
                 )
                 ListItem(
+                    headlineContent = { Text("App Version & Updates", fontWeight = FontWeight.SemiBold) },
+                    supportingContent = {
+                        Text(
+                            if (availableUpdate != null) {
+                                "Installed v${BuildConfig.VERSION_NAME} • Update v${availableUpdate!!.versionName} available!"
+                            } else {
+                                "Installed v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • Check & install updates"
+                            }
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            Icons.Rounded.SystemUpdate,
+                            contentDescription = "App Version & Updates",
+                            tint = if (availableUpdate != null) DocverseColors.EmeraldOk else MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            showMoreSheet = false
+                            openVersionUpdateCenter()
+                        }
+                )
+                ListItem(
                     headlineContent = { Text("About DOCVERSE & Creator", fontWeight = FontWeight.SemiBold) },
                     leadingContent = { Icon(Icons.Rounded.Info, contentDescription = "About DOCVERSE") },
                     modifier = Modifier
@@ -601,7 +652,7 @@ fun MainShellScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "DOCVERSE v1.0",
+                        text = "DOCVERSE v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = DocverseColors.ElectricBlue
@@ -717,40 +768,64 @@ fun MainShellScreen(
         )
     }
 
-    availableUpdate?.let { upd ->
+    if (showVersionUpdateDialog) {
+        val upd = availableUpdate
         AlertDialog(
-            onDismissRequest = { if (!updateDownloading) availableUpdate = null },
-            title = { Text("DOCVERSE Update Available (v${upd.versionName})") },
+            onDismissRequest = { if (!updateDownloading) showVersionUpdateDialog = false },
+            title = {
+                Text(
+                    if (upd != null) "DOCVERSE Update Available (v${upd.versionName})"
+                    else "DOCVERSE Version Details"
+                )
+            },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(upd.releaseNotes.ifBlank { "A newer version of DOCVERSE is available." })
-                    if (updateDownloading) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        LinearProgressIndicator(
-                            progress = { updateProgress },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                        Text(
-                            text = "Downloading update… ${(updateProgress * 100).toInt()}%",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = DocverseColors.CyanAccent
-                        )
-                    } else if (downloadedApkFile != null) {
-                        Text(
-                            text = if (AppUpdateManager.canInstallDirectly(context)) {
-                                "Update package ready! Tap Install Update Now to upgrade."
-                            } else {
-                                "Update downloaded! Allow 'Install unknown apps' once for DOCVERSE, then tap Install Update Now."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = DocverseColors.EmeraldOk
-                        )
-                    } else if (upd.downloadUrl.isBlank()) {
-                        Text(
-                            text = "Ask the sender for the latest DOCVERSE_Release.apk or download it from your shared link.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                    Text(
+                        text = "Installed Version: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        fontWeight = FontWeight.SemiBold,
+                        color = DocverseColors.ElectricBlue
+                    )
+                    when {
+                        isCheckingUpdate -> {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = "Checking online server for new version…",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        upd != null -> {
+                            Text(upd.releaseNotes.ifBlank { "A newer version of DOCVERSE is ready to install." })
+                            if (updateDownloading) {
+                                Spacer(modifier = Modifier.height(4.dp))
+                                LinearProgressIndicator(
+                                    progress = { updateProgress },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text(
+                                    text = "Downloading update… ${(updateProgress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = DocverseColors.CyanAccent
+                                )
+                            } else if (downloadedApkFile != null) {
+                                Text(
+                                    text = if (AppUpdateManager.canInstallDirectly(context)) {
+                                        "Update package ready! Tap Install Update Now to upgrade."
+                                    } else {
+                                        "Update downloaded! Allow 'Install unknown apps' once for DOCVERSE, then tap Install Update Now."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = DocverseColors.EmeraldOk
+                                )
+                            }
+                        }
+                        else -> {
+                            Text(
+                                text = "You are running the latest installed version on this device. Tap Check Again anytime internet is on.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     if (!updateError.isNullOrBlank()) {
                         Text(
@@ -763,10 +838,13 @@ fun MainShellScreen(
             },
             confirmButton = {
                 when {
+                    isCheckingUpdate -> {
+                        TextButton(onClick = {}, enabled = false) { Text("Checking…") }
+                    }
                     updateDownloading -> {
                         TextButton(onClick = {}, enabled = false) { Text("Downloading…") }
                     }
-                    downloadedApkFile != null -> {
+                    upd != null && downloadedApkFile != null -> {
                         DocverseGradientButton(onClick = {
                             val apk = downloadedApkFile!!
                             if (!AppUpdateManager.canInstallDirectly(context) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -790,7 +868,7 @@ fun MainShellScreen(
                             )
                         }
                     }
-                    upd.downloadUrl.isNotBlank() -> {
+                    upd != null && upd.downloadUrl.isNotBlank() -> {
                         DocverseGradientButton(onClick = {
                             updateDownloading = true
                             updateProgress = 0f
@@ -810,26 +888,43 @@ fun MainShellScreen(
                                     updateError = "Download failed: ${err.message}"
                                 }
                             }
-                        }) { Text("Download & Install") }
+                        }) { Text("Update Now (Download & Install)") }
                     }
                     else -> {
-                        TextButton(onClick = { availableUpdate = null }) { Text("OK") }
+                        DocverseGradientButton(onClick = {
+                            isCheckingUpdate = true
+                            updateError = null
+                            scope.launch {
+                                AppUpdateManager.checkForUpdate()
+                                    .onSuccess { nextUpd ->
+                                        isCheckingUpdate = false
+                                        availableUpdate = nextUpd
+                                        if (nextUpd == null) {
+                                            snackbarHostState.showSnackbar("DOCVERSE v${BuildConfig.VERSION_NAME} is up to date!")
+                                        }
+                                    }
+                                    .onFailure { err ->
+                                        isCheckingUpdate = false
+                                        updateError = "Update check failed: ${err.message ?: "Offline"}"
+                                    }
+                            }
+                        }) { Text("Check for Updates") }
                     }
                 }
             },
             dismissButton = {
                 if (!updateDownloading) {
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (upd.downloadUrl.isNotBlank() && downloadedApkFile == null) {
+                        if (upd != null && upd.downloadUrl.isNotBlank() && downloadedApkFile == null) {
                             TextButton(onClick = {
                                 lockManager.markExternalIntentLaunched()
                                 context.startActivity(
                                     Intent(Intent.ACTION_VIEW, Uri.parse(upd.downloadUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 )
-                                availableUpdate = null
+                                showVersionUpdateDialog = false
                             }) { Text("Browser") }
                         }
-                        TextButton(onClick = { availableUpdate = null }) { Text("Later") }
+                        TextButton(onClick = { showVersionUpdateDialog = false }) { Text("Close") }
                     }
                 }
             }
