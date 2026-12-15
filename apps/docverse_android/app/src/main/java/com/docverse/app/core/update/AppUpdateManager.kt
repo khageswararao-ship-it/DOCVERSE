@@ -1,12 +1,16 @@
 package com.docverse.app.core.update
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.os.Build
-import androidx.core.content.FileProvider
 import com.docverse.app.BuildConfig
 import com.docverse.app.core.connect.ConnectDb
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
@@ -20,7 +24,20 @@ data class AvailableAppUpdate(
     val downloadUrl: String
 )
 
+sealed interface UpdateInstallEvent {
+    data object Succeeded : UpdateInstallEvent
+    data object Cancelled : UpdateInstallEvent
+    data class Failed(val reason: String) : UpdateInstallEvent
+}
+
 object AppUpdateManager {
+
+    private val _installEvents = MutableSharedFlow<UpdateInstallEvent>(extraBufferCapacity = 8)
+    val installEvents: SharedFlow<UpdateInstallEvent> = _installEvents.asSharedFlow()
+
+    internal fun emitInstallEvent(event: UpdateInstallEvent) {
+        _installEvents.tryEmit(event)
+    }
 
     suspend fun checkForUpdate(): Result<AvailableAppUpdate?> = withContext(Dispatchers.IO) {
         runCatching {
@@ -107,13 +124,41 @@ object AppUpdateManager {
         }
     }
 
-    fun launchApkInstaller(context: Context, apkFile: File): Result<Unit> = runCatching {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+    /**
+     * Installs the downloaded APK directly via Android's PackageInstaller session —
+     * opens the system "Update DOCVERSE?" confirmation overlay in-app without any browser or external website.
+     */
+    suspend fun launchApkInstaller(context: Context, apkFile: File): Result<Unit> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(apkFile.exists() && apkFile.length() > 100_000L) { "Update APK file missing." }
+            val appCtx = context.applicationContext
+            val pkgInstaller = appCtx.packageManager.packageInstaller
+            val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                setAppPackageName(appCtx.packageName)
+            }
+            val sessionId = pkgInstaller.createSession(params)
+            val session = pkgInstaller.openSession(sessionId)
+            try {
+                session.openWrite("docverse_update.apk", 0, apkFile.length()).use { out ->
+                    apkFile.inputStream().buffered().use { input ->
+                        input.copyTo(out, bufferSize = 32 * 1024)
+                    }
+                    session.fsync(out)
+                }
+
+                val callbackIntent = Intent(appCtx, AppUpdateInstallReceiver::class.java)
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val pi = PendingIntent.getBroadcast(appCtx, sessionId, callbackIntent, flags)
+                session.commit(pi.intentSender)
+            } catch (t: Throwable) {
+                runCatching { session.abandon() }
+                throw t
+            }
         }
-        context.startActivity(intent)
     }
 
     fun canInstallDirectly(context: Context): Boolean {

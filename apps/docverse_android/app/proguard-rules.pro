@@ -12,6 +12,7 @@
 # Preserve entry points & Android components
 -keep public class com.docverse.app.MainActivity
 -keep public class com.docverse.app.widget.DocverseWidgetProvider
+-keep public class com.docverse.app.core.update.AppUpdateInstallReceiver
 -keep public class com.docverse.app.core.schedule.ScheduleWorker
 -keep public class com.docverse.app.core.backup.AutoBackupWorker
 

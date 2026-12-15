@@ -58,14 +58,14 @@ func main() {
 	mux.HandleFunc("GET /v1/app/version", func(w http.ResponseWriter, _ *http.Request) {
 		dlURL := os.Getenv("DOCVERSE_APK_URL")
 		if dlURL == "" {
-			dlURL = "https://github.com/khageswararao-ship-it/DOCVERSE/releases/download/v1.0.4/DOCVERSE_Release.apk"
+			dlURL = "https://github.com/khageswararao-ship-it/DOCVERSE/releases/download/v1.0.5/DOCVERSE_Release.apk"
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"version_code":  5,
-			"version_name":  "1.0.4",
+			"version_code":  6,
+			"version_name":  "1.0.5",
 			"download_url":  dlURL,
-			"release_notes": "Fixed Release startup crash (WorkManager/Room R8 rules), Default Light Mode, Home & More version details with 1-tap auto-updater.",
+			"release_notes": "1-tap top-of-screen in-app updater using native Android PackageInstaller (zero browser/GitHub redirects) + fixes repeated update prompts.",
 		})
 	})
 	healthHandler := func(w http.ResponseWriter, _ *http.Request) {
